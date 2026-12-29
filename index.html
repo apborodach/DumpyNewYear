@@ -104,9 +104,12 @@ const GREETINGS = [
   { nick:"Пирожки с Ерсами", text:"С новым годом, котята! Этот год действительно был уникальным для всей нашей команды. Много новых людей, которые заряжены творить и работать. Очень приятно видеть, что при каждом наборе мы получаем от вас огромное количество заявок. Это показывает, насколько наша аудитория вовлечена в деятельность команды. Хочу пожелать всем завершить этот год на приятной ноте, и чтобы в следующем году в вашей жизни произошло много приятных сюрпризов. Всем добра! ;)" },
   { nick:"Splashbow (beta test)", text:"С новым 2027 годом! Желаю всем 6 и 7 главы дельтарун!" },
   { nick:"Mixeye (beta test)", text:"Всем привет. Этот год был насыщенным, как и прошлый. Я побывал бета-тестером у DumptyCats, котята молодцы, с некоторых шуток даже посмеялся, а с ошибок тем более. Желаю команде развиваться, отполировать перевод ну т.д. Всем с новым годом." },
-  { nick:"Neprim (LazyDesman)", text:"тут будет смешнявка🤔" },
-  { nick:"Pascal (LazyDesman)", text:"тут будет смешнявка🤔" },
-  { nick:"4cBуня (LazyDesman)", text:"пусть я и не из бригады котяток, но всё равно здорово с вами общаться вкушать лямбду дт и ещё в самом чатике быть. с новой гойдой и пусть у всех будет стипендия..." }
+  { nick:"угроза безопасности", text:"С новым годом. Я кстати угроза безопасности." },
+  { nick:"Мисти", text:"Хэллоу? Я надеюсь,что уходящий год был если не самым счастливым,то неплохим. Никогда-никогда не бойтесь загадывать свои желания,даже самые смелые, они обязательно исполнятся! Самой крепкой,нежной любви! Неважно какой, в любой форме, которую вы хотите. Спасибо команде Dumpy Cats, спасибо вам,что продолжаете нас поддерживать. Берегите себя, ведь ВЫ - самое настоящее чудо на этом свете ♡ С новым годом, котята, всех люблю и обнимаю!" },
+  { nick:"Neprim (LazyDesman)", text:"Ребят, я хочу пожелать вам счастливого наступающего нового года. Сейчас много скопированных поздравлений, которые люди просто отправляют своим знакомым, даже не читая их. Это печально. Я бы хотел написать о том, чего я сильно желаю и что лежит глубоко в сердце. Наши друзья, самые близкие и самые удаленные, очень важны для нас, и эту дружбу нельзя выразить простым сообщением, скопированным у другого человека. Хочу сказать всем огромное спасибо. Вы лучшая хоккейная команда, с которой я когда-либо играл. Всех обнимаю" },
+  { nick:"Pascal (LazyDesman)", text:"Всех с наступающим годом Огненного Ральзея! Это был непростой год для всех нас, но мы справились. Значит, и следующий год преодолеем. Желаю не падать духом во всех начинаниях, смело достигать поставленных целей и не бояться совершать ошибок, быть открытым к новому опыту. Пусть рядом с вами всегда будут те, кто всегда будет рядом, не осудит и протянет руку помощи, если она понадобится. Поздравляю!" },
+  { nick:"4cBуня (LazyDesman)", text:"пусть я и не из бригады котяток, но всё равно здорово с вами общаться вкушать лямбду дт и ещё в самом чатике быть. с новой гойдой и пусть у всех будет стипендия..." },
+  { nick:"GeneticAlloy", text:"Этот год был не простым, но он был приговорен, а протокол отценузурен. Всем желаю всего наилучшего, ну и это, чосэкэ вот-вот пробьют 12 и начнется новый парад, а там где парад, там  и веселье с новыми свершениями" }
 ];
 
 const FINALE = { nick:'', text:'ВСТРЕТИМСЯ В 2027 ГОДУ!', big:true };
@@ -252,35 +255,45 @@ function tick() {
   raf = parts.length || rain > 0 ? requestAnimationFrame(tick) : 0;
 }
 
-const KEY = 'ny-letter-seen-v2';                                  
-const loadSeen = () => {                                           
-  try { const a = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(a)) return a; } catch {}
-  try { const a = JSON.parse(window.name); if (a.key === KEY && Array.isArray(a.seen)) return a.seen; } catch {}
-  return [];
+/* ---------- очередь поздравлений ----------
+   Весь список перемешивается в очередь, очередь проходится по порядку, в конце — финал.
+   После финала список перемешивается заново. Очередь и позиция хранятся в браузере,
+   так что и после перезагрузки страницы порядок продолжается с того же места. */
+const KEY = 'ny-letter-queue-v3';
+const shuffle = arr => {                                           // тасование Фишера — Йейтса
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
 };
-const saveSeen = () => {
-  try { localStorage.setItem(KEY, JSON.stringify(seen)); return; } catch {}
-  try { window.name = JSON.stringify({ key:KEY, seen }); } catch {}
+const newQueue = avoid => {                                        // avoid — текст, с которого очередь начинаться не должна
+  const q = shuffle(GREETINGS.map(g => g.text));
+  if (q.length > 1 && q[0] === avoid) [q[0], q[1]] = [q[1], q[0]];
+  return q;
 };
-let seen = /[?&#]reset/.test(location.href) ? [] : loadSeen();     
+const loadState = () => {
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.queue)) return s; } catch {}
+  try { const s = JSON.parse(window.name); if (s.key === KEY && Array.isArray(s.queue)) return s; } catch {}
+  return null;
+};
+const saveState = () => {
+  try { localStorage.setItem(KEY, JSON.stringify(state_)); return; } catch {}
+  try { window.name = JSON.stringify({ key:KEY, ...state_ }); } catch {}
+};
+const valid = s => s && Number.isInteger(s.pos) && s.pos >= 0 && s.pos <= s.queue.length &&
+  s.queue.length === GREETINGS.length && GREETINGS.every(g => s.queue.includes(g.text));   // список поменялся — очередь строится заново
+let state_ = /[?&#]reset/.test(location.href) ? null : loadState();
+if (!valid(state_)) { state_ = { queue:newQueue(), pos:0 }; saveState(); }
+
 function pick() {
-  const pool = GREETINGS.filter(g => !seen.includes(g.text));
-  if (pool.length) {                                               
-    const g = pool[Math.random() * pool.length | 0];
-    seen.push(g.text); saveSeen();
-    return g;
+  if (state_.pos < state_.queue.length) {                          // обычное поздравление по очереди
+    const text_ = state_.queue[state_.pos++];
+    saveState();
+    return GREETINGS.find(g => g.text === text_);
   }
-  if (!seen.includes(FINALE.text)) {                               
-    seen.push(FINALE.text); saveSeen();
-    return FINALE;
-  }
-  const recent = seen.filter(x => x !== FINALE.text).slice(-2);  
-  seen = [];
-  const fresh = GREETINGS.filter(g => !recent.includes(g.text));
-  const list = fresh.length ? fresh : GREETINGS;
-  const g = list[Math.random() * list.length | 0];
-  seen.push(g.text); saveSeen();
-  return g;
+  const last = state_.queue[state_.queue.length - 1];              // очередь пройдена — финал,
+  state_ = { queue:newQueue(last), pos:0 };                        // а следующий круг — новое перемешивание
+  saveState();
+  return FINALE;
 }
 
 
