@@ -92,7 +92,9 @@
 <canvas id="confetti"></canvas>
 
 <script>
-const GREETINGS = [
+const SHEET_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRr-UDwY8TWSg64-dq3BLtyZuI1kGwBLfcnqYdFcnCjKsMOUr0DxhXd7sGv34me3gB0LaGZiw0WjzUK/pub?gid=0&single=true&output=csv';
+
+const FALLBACK_GREETINGS = [
   { nick:"Nort", text:"Этот год был действительно непростым. Много трудностей взвалилось на команду, на руководителей нашего творческого объединения, но всё же решимость наша не угасает и мы двигаемся вперёд. Дабы переводы наши радовали вас скоростью и проработанностью. Спасибо, что остаетесь и поддерживаете нас. Вы не представляете как дорого стоит ваша поддержка. Именно благодаря вам возможен тот прогресс, что мы имеем сегодня. С наступающим новым годом, котятки." },
   { nick:"AlGoL(minicats)", text:"Год прошел, число сменилось - очень много изменилось. В этом году у каждого были свои трудности и переживания, радости и просто небольшие, но приятные моменты. Но раз вы здесь и читаете моё письмо, значит вы смогли их преодолеть. И это замечательно! Желаю чтобы в новом году все у вас было лучше чем в этом: грусть исчезла как таковая, а радостные эпизоды стали еще более красочными. С наступающим всех!" },
   { nick:"Zigzazgg", text:"с новой годой!🦛" },
@@ -112,6 +114,7 @@ const GREETINGS = [
   { nick:"GeneticAlloy", text:"Этот год был не простым, но он был приговорен, а протокол отценузурен. Всем желаю всего наилучшего, ну и это, чосэкэ вот-вот пробьют 12 и начнется новый парад, а там где парад, там  и веселье с новыми свершениями" }
 ];
 
+let GREETINGS = [...FALLBACK_GREETINGS];
 const FINALE = { nick:'', text:'ВСТРЕТИМСЯ В 2027 ГОДУ!', big:true };
 
 const $ = id => document.getElementById(id);
@@ -255,6 +258,59 @@ function tick() {
   raf = parts.length || rain > 0 ? requestAnimationFrame(tick) : 0;
 }
 
+/* ---------- загрузка из Google Таблицы (CSV) ---------- */
+function parseCSV(str) {
+  const rows = [];
+  let row = [], cell = '', inQuotes = false;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i], next = str[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') { cell += '"'; i++; }
+      else if (ch === '"') inQuotes = false;
+      else cell += ch;
+    } else {
+      if (ch === '"') inQuotes = true;
+      else if (ch === ',') { row.push(cell); cell = ''; }
+      else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && next === '\n') i++;
+        row.push(cell); rows.push(row);
+        row = []; cell = '';
+      } else cell += ch;
+    }
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+async function loadGreetings() {
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), 6000);
+  try {
+    const sep = SHEET_CSV_URL.includes('?') ? '&' : '?';
+    const res = await fetch(`${SHEET_CSV_URL}${sep}t=${Date.now()}`, {
+      cache: 'no-store',
+      signal: ctrl.signal
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const csv = (await res.text()).replace(/^\uFEFF/, '');
+    const rows = parseCSV(csv);
+
+    const parsed = rows
+      .slice(1)
+      .map(r => ({
+        nick: (r[0] || '').replace(/\r\n?/g, '\n').trim(),
+        text: (r[1] || '').replace(/\r\n?/g, '\n').trim()
+      }))
+      .filter(g => g.nick && g.text);
+
+    if (parsed.length > 0) GREETINGS = parsed;
+  } catch (err) {
+    console.warn('Не удалось загрузить таблицу, используется резервный список:', err);
+  } finally {
+    clearTimeout(tid);
+  }
+}
+
 /* ---------- очередь поздравлений ----------
    Весь список перемешивается в очередь, очередь проходится по порядку, в конце — финал.
    После финала список перемешивается заново. Очередь и позиция хранятся в браузере,
@@ -272,7 +328,7 @@ const newQueue = avoid => {                                        // avoid — 
 };
 const loadState = () => {
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.queue)) return s; } catch {}
-  try { const s = JSON.parse(window.name); if (s.key === KEY && Array.isArray(s.queue)) return s; } catch {}
+  try { const s = JSON.parse(window.name); if (s && s.key === KEY && Array.isArray(s.queue)) return s; } catch {}
   return null;
 };
 const saveState = () => {
@@ -281,8 +337,12 @@ const saveState = () => {
 };
 const valid = s => s && Number.isInteger(s.pos) && s.pos >= 0 && s.pos <= s.queue.length &&
   s.queue.length === GREETINGS.length && GREETINGS.every(g => s.queue.includes(g.text));   // список поменялся — очередь строится заново
-let state_ = /[?&#]reset/.test(location.href) ? null : loadState();
-if (!valid(state_)) { state_ = { queue:newQueue(), pos:0 }; saveState(); }
+
+let state_ = null;
+const readyPromise = loadGreetings().then(() => {
+  state_ = /[?&#]reset/.test(location.href) ? null : loadState();
+  if (!valid(state_)) { state_ = { queue:newQueue(), pos:0 }; saveState(); }
+});
 
 function pick() {
   if (state_.pos < state_.queue.length) {                          // обычное поздравление по очереди
@@ -366,6 +426,7 @@ const colorOf = nick =>
   /\([^)]*beta[^)]*\)/i.test(nick) ? 'green' :
   /\([^)]*(mini|мини)[^)]*\)/i.test(nick) ? 'white' : 'gold';
 async function open() {
+  await readyPromise;
   try { await document.fonts.load('30px Mix'); } catch {}
   letter.classList.remove('shake');
   draw(true);
